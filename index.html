@@ -170,7 +170,7 @@ nav.abas{display:none}
   <div class="en-form">
     <form class="en-card" id="f-entrar" autocomplete="on">
       <h1>Entrar no painel</h1>
-      <div class="campo"><label for="en-cnpj">CNPJ da empresa</label><input id="en-cnpj" name="username" type="text" inputmode="numeric" autocomplete="username" placeholder="00.000.000/0000-00" maxlength="18" required></div>
+      <div class="campo"><label for="en-cnpj">CNPJ da empresa</label><input id="en-cnpj" name="username" type="text" autocapitalize="characters" autocomplete="username" placeholder="00.000.000/0000-00" maxlength="18" required></div>
       <div class="campo"><label for="en-senha">Senha do painel</label><input id="en-senha" name="password" type="password" autocomplete="current-password" maxlength="72" required></div>
       <p class="en-erro hidden" id="en-erro" role="alert"></p>
       <button class="bt" id="en-ok" type="submit">Entrar</button>
@@ -208,7 +208,8 @@ const n = v => { const x = Number(v); return isFinite(x) ? x : 0; };
 const brl = v => "R$ " + n(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qt = v => n(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const pc = v => (n(v) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
-const cnpjF = c => { const d = String(c || "").replace(/\D/g, ""); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : String(c || ""); };
+const docL = v => String(v || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+const cnpjF = c => { const d = docL(c); return /^[0-9A-Z]{12}\d{2}$/.test(d) ? d.replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, "$1.$2.$3/$4-$5") : String(c || ""); };
 const guarda = { get() { try { return sessionStorage.getItem("swws_painel") || ""; } catch (_) { return this.t || ""; } },
   set(t) { this.t = t; try { t ? sessionStorage.setItem("swws_painel", t) : sessionStorage.removeItem("swws_painel"); } catch (_) { } } };
 async function rpc(nome, corpo) {
@@ -236,13 +237,13 @@ function mostraEntrar(msg) {
   ($("#en-cnpj").value ? $("#en-senha") : $("#en-cnpj")).focus();
 }
 $("#en-cnpj").addEventListener("input", ev => {
-  const d = ev.target.value.replace(/\D/g, "").slice(0, 14);
-  ev.target.value = d.replace(/^(\d{2})(\d)/, "$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1/$2").replace(/(\d{4})(\d)/, "$1-$2");
+  const d = docL(ev.target.value).slice(0, 14);
+  ev.target.value = [d.slice(0, 2), d.slice(2, 5), d.slice(5, 8)].filter(Boolean).join(".") + (d.length > 8 ? "/" + d.slice(8, 12) : "") + (d.length > 12 ? "-" + d.slice(12) : "");
 });
 $("#f-entrar").addEventListener("submit", async ev => {
   ev.preventDefault();
   const bt = $("#en-ok"), erro = $("#en-erro"), fala = m => { erro.textContent = m; erro.classList.remove("hidden"); };
-  const cnpj = $("#en-cnpj").value.replace(/\D/g, ""), senha = $("#en-senha").value;
+  const cnpj = docL($("#en-cnpj").value), senha = $("#en-senha").value;
   if (cnpj.length !== 14 && cnpj.length !== 11) return fala("Digite o CNPJ completo da empresa.");
   if (!senha) return fala("Digite a senha do painel.");
   bt.disabled = true; bt.textContent = "Entrando…"; erro.classList.add("hidden");
