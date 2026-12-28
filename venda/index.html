@@ -8,6 +8,7 @@
 <title>Venda fora da loja · S.W.W.S</title>
 <!-- S.W.W.S Vendas · módulo Venda pelo celular · venda fora da loja (pela nuvem S.W.W.S).
      Publicar em https://swws.com.br/painelclient/venda/ (repositório swws-oficial/painelclient, pasta "venda").
+     1.6.0: cliente informado no telefone (a loja cadastra), PIX com a chave PIX da loja (a loja confere) e serviço.
      Fala só com as funções swws_vrua_estado, swws_vrua_pedir, swws_vrua_acao e swws_vrua_cancelar
      (central/supabase_migracao_venda_rua.sql). A lista de produtos é só guia: quem confere preço e estoque,
      cobra, grava a venda e emite a nota é o S.W.W.S Vendas da loja (app/venda_celular/rua.py). -->
@@ -118,7 +119,7 @@ const E = {                                          // estado do telefone
   tirados: mem.get("tirados", []),                   // o que o vendedor tirou ou diminuiu (viaja com o pedido)
   fila: mem.get("fila", []),                         // desistências que ainda não subiram (sem sinal)
   pedido: mem.get("pedido", null),                   // {id, em, total, visto}
-  pedidos: [], busca: "", erro: "", semSinal: false, pag: { tipo: "", cartao: "", parcelas: 1, nfce: false, doc: "", fone: "" },
+  pedidos: [], busca: "", erro: "", semSinal: false, pag: { tipo: "", cartao: "", parcelas: 1, nfce: false, doc: "", fone: "", nome: "" },
 };
 const salva = () => { mem.set("carrinho", E.carrinho); mem.set("tirados", E.tirados); mem.set("pedido", E.pedido); mem.set("fila", E.fila); };
 const total = () => r2(E.carrinho.reduce((s, i) => s + r2(i.q * i.u), 0));
@@ -227,13 +228,37 @@ function desistir() {
 }
 
 // ------------------------------------------------------------------ cobrar
+const temPix = () => !!(E.lista && (E.lista.pix || E.lista.pix_manual));
+function cpfOk(c) {
+  if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false;
+  for (const n of [9, 10]) { let s = 0; for (let i = 0; i < n; i++) s += +c[i] * (n + 1 - i); if ((s * 10) % 11 % 10 !== +c[n]) return false; }
+  return true;
+}
+function cnpjOk(c) {                                  // numérico ou alfanumérico: 12 posições + 2 dígitos
+  if (!/^[0-9A-Z]{12}\d{2}$/.test(c) || /^(.)\1{13}$/.test(c)) return false;
+  const dv = v => { let s = 0, p = 2; for (let i = v.length - 1; i >= 0; i--) { s += v[i] * p; p = p < 9 ? p + 1 : 2; } const r = s % 11; return r < 2 ? 0 : 11 - r; };
+  const v = [...c.slice(0, 12)].map(ch => ch.charCodeAt(0) - 48), d1 = dv(v);
+  return c.slice(12) === "" + d1 + dv([...v, d1]);
+}
+function docErro(t) {                                // "" = certo ou vazio
+  const c = String(t || "").replace(/[^0-9A-Za-z]/g, "").toUpperCase();
+  if (!c) return "";
+  if (c.length === 11 && /^\d+$/.test(c)) return cpfOk(c) ? "" : "CPF inválido: confira os números.";
+  if (c.length === 14) return cnpjOk(c) ? "" : "CNPJ inválido: confira os números.";
+  return "CPF tem 11 números e CNPJ tem 14.";
+}
 async function envia() {
-  const g = E.pag;
+  const g = E.pag, nome = g.nome.trim().replace(/\s+/g, " "), fone = g.fone.replace(/\D/g, "");
   if (!g.tipo) { toast("Escolha PIX ou cartão."); return; }
-  if (g.nfce && g.doc && ![11, 14].includes(g.doc.replace(/\D/g, "").length)) { toast("CPF com 11 números ou CNPJ com 14."); return; }
+  const de = docErro(g.doc);
+  if (de) { toast(de); return; }
+  if (!nome && g.doc.trim() && !g.nfce) { toast("Escreva o nome do cliente (ou apague o CPF/CNPJ)."); return; }
+  if (fone && ![10, 11].includes(fone.length)) { toast("Telefone do cliente: DDD e número."); return; }
+  if (nome && (nome.match(/\p{L}/gu) || []).length < 2) { toast("Nome do cliente: escreva com letras."); return; }
   const id = uuid(), ped = { tipo: "VENDA", itens: E.carrinho.map(i => ({ p: i.p, d: i.d, q: i.q, u: i.u })), total: total(),
     pag: g.tipo === "PIX" ? { tipo: "PIX" } : { tipo: "CARTAO", cartao: g.cartao, parcelas: g.cartao === "CREDITO" ? g.parcelas : 1 },
     nfce: !!g.nfce, doc: g.nfce ? g.doc : "", fone: g.fone, tirados: E.tirados, lista_em: E.listaEm };
+  if (nome) ped.cli = { nome, doc: g.doc, fone: g.fone };   // a loja confere, acha o cadastro ou cadastra o cliente
   const b = $("#benv"); if (b) b.disabled = true;
   try {
     const r = await rpc("swws_vrua_pedir", { p_token: TOKEN, p_id: id, p_pedido: ped });
@@ -255,7 +280,7 @@ async function cancelaNaoLido() {
     E.pedido = null; E.tela = "carrinho"; salva(); desenha(); toast("Venda não enviada. Nada foi cobrado.");
   } catch (_) { toast("Sem sinal. Tente de novo."); }
 }
-function novaVenda() { E.pedido = null; E.carrinho = []; E.pag = { tipo: "", cartao: "", parcelas: 1, nfce: false, doc: "", fone: "" }; E.tela = "lista"; salva(); desenha(); }
+function novaVenda() { E.pedido = null; E.carrinho = []; E.pag = { tipo: "", cartao: "", parcelas: 1, nfce: false, doc: "", fone: "", nome: "" }; E.tela = "lista"; salva(); desenha(); }
 function voltaAoCarrinho() { E.pedido = null; E.tela = "carrinho"; salva(); desenha(); }
 
 // ------------------------------------------------------------------ telas
@@ -294,8 +319,8 @@ function tLista(m, barra) {
     if (t) l = l.filter(i => i[1].toLowerCase().includes(t) || (so.length >= 3 && String(i[2]).includes(so)));
     const exato = so.length >= 8 ? E.lista.itens.find(i => String(i[2]) === so) : null;
     if (exato) { E.busca = ""; $("#bus").value = ""; tocaProduto(exato[0]); return; }
-    $("#res").innerHTML = l.slice(0, 60).map(i => `<div class="pr ${i[5] <= 0 ? "sem" : ""}" role="button" tabindex="0" data-p="${i[0]}"><div><b>${esc(i[1])}</b><small>${esc(i[2] || "sem código")} · ${esc(i[3])}</small></div>
-      <div class="v">${brl(i[4])}<small>${i[5] > 0 ? "estoque " + qt(i[5]) : "sem estoque"}</small></div></div>`).join("")
+    $("#res").innerHTML = l.slice(0, 60).map(i => `<div class="pr ${i[5] !== null && i[5] <= 0 ? "sem" : ""}" role="button" tabindex="0" data-p="${i[0]}"><div><b>${esc(i[1])}</b><small>${esc(i[2] || "sem código")} · ${esc(i[3])}</small></div>
+      <div class="v">${brl(i[4])}<small>${i[5] === null ? "serviço" : i[5] > 0 ? "estoque " + qt(i[5]) : "sem estoque"}</small></div></div>`).join("")
       || `<p class="vazio">Nenhum produto com “${esc(E.busca)}”.</p>`;
     if (l.length > 60) $("#res").insertAdjacentHTML("beforeend", `<p class="rod">Mostrando 60 de ${l.length}. Digite mais para achar.</p>`);
   };
@@ -325,28 +350,34 @@ function tCarrinho(m, barra) {
 function tCobrar(m, barra) {
   const g = E.pag, l = E.lista, c = E.cfg;
   if (!E.carrinho.length) { E.tela = "carrinho"; desenha(); return; }
-  if (g.tipo === "PIX" && !l.pix) g.tipo = "";
+  if (g.tipo === "PIX" && !temPix()) g.tipo = "";
   if (g.tipo === "CARTAO" && !c.maq) g.tipo = "";
   m.onclick = null;
   m.innerHTML = `<div class="cd"><h2>Como o cliente paga?</h2>
-      <div class="g3"><button data-pg="PIX" class="${g.tipo === "PIX" ? "on2" : ""}" ${l.pix ? "" : "disabled"}>PIX</button>
+      <div class="g3"><button data-pg="PIX" class="${g.tipo === "PIX" ? "on2" : ""}" ${temPix() ? "" : "disabled"}>PIX</button>
         <button data-pg="DEBITO" class="${g.tipo === "CARTAO" && g.cartao === "DEBITO" ? "on2" : ""}" ${c.maq ? "" : "disabled"}>Débito</button>
         <button data-pg="CREDITO" class="${g.tipo === "CARTAO" && g.cartao === "CREDITO" ? "on2" : ""}" ${c.maq ? "" : "disabled"}>Crédito</button></div>
       ${g.tipo === "CARTAO" && g.cartao === "CREDITO" ? `<label class="cp">Parcelas<select id="par">${[...Array(12)].map((_, k) => `<option value="${k + 1}" ${g.parcelas === k + 1 ? "selected" : ""}>${k + 1}× de ${brl(total() / (k + 1))}</option>`).join("")}</select></label>` : ""}
-      ${l.pix ? "" : `<p class="dica">PIX: a loja ainda não tem o PIX automático do banco.</p>`}
+      ${l.pix ? "" : l.pix_manual ? `<p class="dica">PIX: QR da chave PIX da loja. Você avisa quando o cliente pagar e a loja confere no banco antes de concluir.</p>`
+        : `<p class="dica">PIX: a loja ainda não tem o PIX automático do banco nem a chave PIX cadastrada.</p>`}
       ${c.maq ? `<p class="dica">Cartão: ${esc(c.maq_nome || "maquininha do vendedor")}.</p>` : `<p class="dica">Cartão: não há maquininha ligada ao seu telefone.</p>`}</div>
     <div class="cd"><label class="sw" ${l.nfce ? "" : "hidden"}><span>Emitir NFC-e</span><input type="checkbox" id="nf" ${g.nfce ? "checked" : ""}></label>
-      ${g.nfce ? `<label class="cp">CPF ou CNPJ na nota (opcional)<input id="doc" inputmode="numeric" maxlength="18" value="${esc(g.doc)}"></label>` : ""}
-      <label class="cp">WhatsApp do cliente (opcional)<input id="fon" inputmode="tel" maxlength="20" placeholder="(67) 99999-0000" value="${esc(g.fone)}"></label></div>
+      <h2>Cliente (opcional)</h2>
+      <label class="cp">Nome do cliente<input id="nom" maxlength="100" autocomplete="off" autocapitalize="words" value="${esc(g.nome)}"></label>
+      <label class="cp">CPF ou CNPJ<input id="doc" maxlength="18" autocomplete="off" value="${esc(g.doc)}"></label>
+      <label class="cp">Telefone (WhatsApp)<input id="fon" inputmode="tel" maxlength="20" autocomplete="off" placeholder="(67) 99999-0000" value="${esc(g.fone)}"></label>
+      <p class="dica">Com o nome, a loja cadastra o cliente sozinha (ou usa o cadastro que já existe) e a venda sai no nome dele. O CPF ou CNPJ vai na NFC-e quando ela é emitida.</p></div>
     <button id="bvol">Voltar para a venda</button>`;
   $$("[data-pg]", m).forEach(b => b.onclick = () => { const t = b.dataset.pg; if (t === "PIX") { g.tipo = "PIX"; g.cartao = ""; } else { g.tipo = "CARTAO"; g.cartao = t; } desenha(); });
   const par = $("#par"); if (par) par.onchange = () => { g.parcelas = +par.value; };
   const nf = $("#nf"); if (nf) nf.onchange = () => { g.nfce = nf.checked; desenha(); };
-  const doc = $("#doc"); if (doc) doc.oninput = () => { g.doc = doc.value; };
+  $("#doc").oninput = e => { g.doc = e.target.value; };
+  $("#nom").oninput = e => { g.nome = e.target.value; };
   $("#fon").oninput = e => { g.fone = e.target.value; };
   $("#bvol").onclick = () => { E.tela = "carrinho"; desenha(); };
   barraVenda(barra, "Enviar para a loja", envia, "benv");
 }
+const cliDe = r => r && r.cliente && r.cliente.nome ? `<p class="dica">Cliente: <b>${esc(r.cliente.nome)}</b>${r.cliente.novo ? " · cadastrado agora na loja" : " · já era cliente da loja"}</p>` : "";
 const itensDe = r => r && r.itens && r.itens.length ? `<div class="cd">${r.itens.map(i => `<div class="rw"><span>${qt(i.q)} × ${esc(i.d)}</span><b>${brl(i.t)}</b></div>`).join("")}<div class="tot"><span>Total</span><span>${brl(r.total)}</span></div></div>` : "";
 function tPedido(m) {
   const p = pedidoAtual(), r = p && p.resposta, seg = Math.round((Date.now() - E.pedido.em) / 1000);
@@ -387,34 +418,43 @@ function tPedido(m) {
           ${url ? `<a class="bt" href="${esc(url)}" target="_blank" rel="noopener">Ver a nota na SEFAZ</a>` : ""}`
         : c.pediu_nfce ? (c.nota_falha ? `<div class="pg av">A NFC-e não saiu: ${esc(c.nota_falha)} A loja emite depois.</div>` : `<div class="pg in">A NFC-e está sendo emitida…</div>`) : ""}
       ${c.texto ? `<a class="bt" href="https://wa.me/${fone ? "55" + esc(fone) : ""}?text=${encodeURIComponent(c.texto)}" target="_blank" rel="noopener">Enviar o cupom por WhatsApp</a>` : ""}
-      <button class="ouro" id="bno">Nova venda</button></div>${itensDe(r)}`;
+      ${cliDe(r)}<button class="ouro" id="bno">Nova venda</button></div>${itensDe(r)}`;
     $("#bno").onclick = novaVenda;
     return;
   }
   let corpo = "";
-  if (st === "PIX") {
+  if (st === "PIX" && r.pix.manual && r.pix.avisado) {      // chave PIX da loja: o vendedor já avisou, a loja confere no banco
+    corpo = `<h2>PIX de ${brl(r.total)}</h2><div class="gira" aria-hidden="true"></div><div class="pg in">Você avisou que o cliente pagou. <b>A loja está conferindo no banco.</b> A venda conclui quando o caixa confirmar${E.lista.nfce ? "; a NFC-e, se você pediu, sai em seguida" : ""}.</div>
+      <p class="dica" style="text-align:center">Pode deixar esta tela aberta ou voltar depois em Minhas vendas.</p>`;
+  } else if (st === "PIX" && r.pix.manual) {
+    corpo = `<h2>PIX de ${brl(r.total)}</h2>${r.pix.nao_caiu ? `<div class="pg er">${esc(r.mensagem || "A loja conferiu no banco: o PIX não caiu.")}</div>` : ""}<div class="qr">${r.pix.svg}</div>
+      <p class="dica" style="text-align:center">O cliente lê o QR no aplicativo do banco${r.pix.recebedor ? " (recebedor: " + esc(r.pix.recebedor) + ")" : ""}. Quando ele pagar, toque em <b>Cliente pagou</b>: a loja confere no banco e conclui a venda.</p>
+      <button class="ouro" data-ac="PAGOU">Cliente pagou</button><button id="bcop">Copiar o código PIX</button>${E.cfg.maq ? `<div class="g2"><button data-ac="DEBITO">Trocar para débito</button><button data-ac="CREDITO">Trocar para crédito</button></div>` : ""}<button class="ver" data-ac="DESISTIR">Desistir da venda</button>`;
+  } else if (st === "PIX") {
     corpo = `<h2>PIX de ${brl(r.total)}</h2><div class="qr">${r.pix.svg}</div><p class="dica" style="text-align:center">O cliente lê o QR no aplicativo do banco. A venda conclui sozinha quando o banco confirmar.</p>
       <button id="bcop">Copiar o código PIX</button>${E.cfg.maq ? `<div class="g2"><button data-ac="DEBITO">Trocar para débito</button><button data-ac="CREDITO">Trocar para crédito</button></div>` : ""}<button class="ver" data-ac="DESISTIR">Desistir da venda</button>`;
   } else if (st === "CARTAO") {
     corpo = `<h2>Cartão · ${brl(r.total)}</h2><div class="gira" aria-hidden="true"></div><div class="pg in">${esc((r.maq && r.maq.texto) || "Na maquininha.")}</div><button class="ver" data-ac="CANCELAR_CARTAO">Cancelar a cobrança</button>`;
   } else if (st === "CARTAO_NAO" || st === "PIX_FALHOU") {
     corpo = `<h2>${st === "CARTAO_NAO" ? "Cartão não aprovado" : "PIX não gerado"}</h2><div class="pg er">${esc(r.mensagem)}</div>
-      <div class="g3"><button data-ac="PIX" ${E.lista.pix ? "" : "disabled"}>PIX</button><button data-ac="DEBITO" ${E.cfg.maq ? "" : "disabled"}>Débito</button><button data-ac="CREDITO" ${E.cfg.maq ? "" : "disabled"}>Crédito</button></div><button class="ver" data-ac="DESISTIR">Desistir da venda</button>`;
+      <div class="g3"><button data-ac="PIX" ${temPix() ? "" : "disabled"}>PIX</button><button data-ac="DEBITO" ${E.cfg.maq ? "" : "disabled"}>Débito</button><button data-ac="CREDITO" ${E.cfg.maq ? "" : "disabled"}>Crédito</button></div><button class="ver" data-ac="DESISTIR">Desistir da venda</button>`;
   } else corpo = `<h2>${st === "PAGO" ? "Pagamento confirmado" : "Venda na loja"}</h2>${st === "PAGO" ? `<div class="gira" aria-hidden="true"></div>` : ""}${msg}`;
-  m.innerHTML = `<div class="cd prim">${corpo}</div>${itensDe(r)}<p class="rod">Venda nº ${esc(r.numero)} na loja${r.em ? " · " + hora(r.em) : ""}</p>`;
+  m.innerHTML = `<div class="cd prim">${corpo}${cliDe(r)}</div>${itensDe(r)}<p class="rod">Venda nº ${esc(r.numero)} na loja${r.em ? " · " + hora(r.em) : ""}</p>`;
   const bc = $("#bcop"); if (bc) bc.onclick = async () => { try { await navigator.clipboard.writeText(r.pix.payload); toast("Código PIX copiado."); } catch (_) { toast("Não deu para copiar."); } };
   $$("[data-ac]", m).forEach(b => b.onclick = () => {
     const t = b.dataset.ac;
+    if (t === "PAGOU") { janela(`<h3>O cliente pagou o PIX?</h3><p class="dica">Confira no telefone do cliente o comprovante de ${brl(r.total)}. A loja vai conferir no banco antes de concluir a venda.</p><div class="g2"><button data-f>Ainda não</button><button class="ouro" id="jok">Cliente pagou</button></div>`, j => { $("#jok", j).onclick = () => { fecha(); acao({ tipo: "PAGOU" }); }; }); return; }
     if (t === "DESISTIR") { janela(`<h3>Desistir desta venda?</h3><p class="dica">A venda fica cancelada na loja, com o seu nome.</p><div class="g2"><button data-f>Voltar</button><button class="ver" id="jok">Desistir</button></div>`, j => { $("#jok", j).onclick = () => { fecha(); acao({ tipo: "DESISTIR" }); }; }); return; }
     acao(t === "DEBITO" || t === "CREDITO" ? { tipo: "CARTAO", cartao: t, parcelas: 1 } : { tipo: t });
   });
 }
+const nomeDe = r => r.estado === "PIX" && r.pix && r.pix.manual && r.pix.avisado ? "A loja está conferindo o PIX" : NOMES[r.estado];
 const NOMES = { PIX: "Aguardando o PIX", CARTAO: "Na maquininha", CARTAO_NAO: "Cartão não aprovado", PIX_FALHOU: "PIX não gerado", PAGO: "Pago", CONCLUIDA: "Concluída", CANCELADA: "Cancelada", RECUSADA: "Não aceita", CONFERIR: "Voltou para conferir", NO_CAIXA: "No caixa da loja" };
 function tMinhas(m) {
   m.onclick = null;
   m.innerHTML = E.pedidos.length ? E.pedidos.map(p => { const r = p.resposta || {}, c = r.concluida || {};
     return `<div class="cd"><div class="rw"><b>${r.estado === "CONCLUIDA" ? "Venda nº " + esc(c.venda) : hora(p.criado)}</b><b>${brl(r.total != null ? r.total : p.total)}</b></div>
-      <div class="rw"><span class="dica">${hora(p.criado)} · ${esc(NOMES[r.estado] || (p.lido ? "A loja está conferindo" : "Na fila da loja"))}${c.nota && c.nota.numero ? " · NFC-e " + esc(c.nota.numero) : ""}</span>
+      <div class="rw"><span class="dica">${hora(p.criado)} · ${esc(nomeDe(r) || (p.lido ? "A loja está conferindo" : "Na fila da loja"))}${c.nota && c.nota.numero ? " · NFC-e " + esc(c.nota.numero) : ""}</span>
       ${!p.fim && (!E.pedido || E.pedido.id !== p.id) ? `<button data-ab="${p.id}" style="min-height:40px">Abrir</button>` : ""}</div></div>`; }).join("")
     : `<p class="vazio">Nenhuma venda enviada ainda.</p>`;
   m.insertAdjacentHTML("beforeend", `<p class="rod">As vendas terminadas saem desta lista depois de 1 dia. Na loja ficam gravadas.</p>${E.pedido ? `<button class="ouro" id="bat">Voltar para a venda em andamento</button>` : ""}`);
