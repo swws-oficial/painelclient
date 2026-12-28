@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#042D35">
+<meta name="robots" content="noindex">
+<title>Venda fora da loja · S.W.W.S</title>
+<!-- S.W.W.S Vendas · módulo Venda pelo celular · venda fora da loja (pela nuvem S.W.W.S).
+     Publicar em https://swws.com.br/painelclient/venda/ (repositório swws-oficial/painelclient, pasta "venda").
+     Fala só com as funções swws_vrua_estado, swws_vrua_pedir, swws_vrua_acao e swws_vrua_cancelar
+     (central/supabase_migracao_venda_rua.sql). A lista de produtos é só guia: quem confere preço e estoque,
+     cobra, grava a venda e emite a nota é o S.W.W.S Vendas da loja (app/venda_celular/rua.py). -->
+<style>
+:root{--pet:#042D35;--pet2:#0D4650;--pet3:#1B636D;--ouro:#C9A44C;--ouro2:#E2C77E;--prata:#DDD6D2;--fundo:#F6F8F8;--borda:#D5DEDF;--txt2:#3F5A5E}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--pet);background:var(--fundo)}
+header{background:var(--pet);color:#fff;padding:12px 16px;position:sticky;top:0;z-index:5}
+header h1{margin:0;font:400 20px Georgia,serif}
+header p{margin:2px 0 0;font-size:13px;color:var(--prata)}
+nav{display:grid;grid-template-columns:1fr 1fr 1fr;background:var(--pet2);position:sticky;top:0;z-index:4}
+nav button{border:0;border-radius:0;background:transparent;color:var(--prata);min-height:46px;font-size:14.5px;border-bottom:3px solid transparent}
+nav button.on{color:#fff;border-bottom-color:var(--ouro)}
+main{padding:12px;display:flex;flex-direction:column;gap:10px;max-width:560px;margin:0 auto;padding-bottom:96px}
+.cd{background:#fff;border:1px solid var(--borda);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.cd.prim{border:2px solid var(--ouro)}
+.cd h2{margin:0;font-size:17px}
+.rw{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.pg{border-radius:8px;padding:10px 12px;font-size:15px}
+.pg.av{background:#FFE08A;border:1px solid #E0A100;color:#3A2A00}
+.pg.ok{background:#E3F2E9;border:1px solid #1C7C54;color:#12553A}
+.pg.er{background:#FFC9C4;border:1px solid #C62828;color:#3D0B0B}
+.pg.in{background:#E6F0F2;border:1px solid var(--pet3);color:var(--pet)}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+button,a.bt{font:600 15px system-ui,sans-serif;border-radius:10px;min-height:48px;padding:10px 12px;border:1px solid var(--pet2);background:#fff;color:var(--pet);cursor:pointer;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;gap:6px}
+button.ouro{background:var(--ouro);border-color:#8F7226;color:var(--pet);min-height:56px;font-size:17px}
+button.ver{border-color:#C62828;color:#8E1B1B}
+button.on2{background:var(--pet);color:#fff}
+button:disabled{opacity:.5}
+button:focus-visible,a.bt:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--pet3);outline-offset:2px}
+input,select{width:100%;font:16px system-ui;border:1px solid #B8C6C8;border-radius:10px;padding:10px 12px;min-height:48px;background:#fff;color:var(--pet)}
+label.cp{display:flex;flex-direction:column;gap:4px;font-size:13.5px;color:var(--txt2)}
+.pr{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--borda);border-radius:10px;padding:9px 12px;min-height:56px;cursor:pointer}
+.pr b{display:block;font-size:15px;font-weight:600}
+.pr small{color:var(--txt2);font-size:12.5px}
+.pr .v{margin-left:auto;text-align:right;white-space:nowrap;font-weight:600}
+.pr .v small{display:block;font-weight:400}
+.pr.sem{opacity:.6}
+.it{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;border-bottom:1px solid var(--borda);padding:8px 0}
+.it:last-child{border-bottom:0}
+.it .q{display:flex;gap:6px;align-items:center}
+.it .q button{min-height:40px;min-width:40px;padding:0 8px}
+.it .q span{min-width:34px;text-align:center;font-weight:600}
+.tot{display:flex;justify-content:space-between;font-size:20px;font-weight:700}
+.barra{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--borda);padding:10px 12px calc(10px + env(safe-area-inset-bottom));z-index:6}
+.barra>div{max-width:560px;margin:0 auto;display:flex;gap:10px;align-items:center}
+.barra .t{flex:1}
+.barra .t small{display:block;color:var(--txt2);font-size:12.5px}
+.barra .t b{font-size:19px}
+.barra button{min-width:150px}
+.vazio{text-align:center;color:var(--txt2);padding:26px 10px}
+.rod{font-size:12.5px;color:var(--txt2);text-align:center;padding:4px 0 20px}
+.sw{display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:48px;font-size:15.5px}
+.sw input{width:24px;height:24px;min-height:0;flex:none}
+.qr{align-self:center;background:#fff;padding:8px;border-radius:8px;border:1px solid var(--borda);max-width:260px;width:100%}
+.qr svg{display:block;width:100%;height:auto}
+.gira{width:34px;height:34px;border:4px solid var(--borda);border-top-color:var(--pet3);border-radius:50%;animation:g 1s linear infinite;align-self:center}
+@keyframes g{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.gira{animation:none}}
+.fundo{position:fixed;inset:0;background:rgba(4,45,53,.55);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.jan{background:#fff;width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:16px;display:flex;flex-direction:column;gap:10px;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.jan h3{margin:0;font-size:18px}
+.dica{font-size:13px;color:var(--txt2);margin:0}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;word-break:break-all}
+ul.mu{margin:0;padding-left:18px;font-size:14.5px}
+#toast{position:fixed;left:12px;right:12px;top:64px;z-index:30;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+#toast div{background:var(--pet);color:#fff;border-radius:10px;padding:10px 14px;font-size:14.5px;max-width:520px}
+</style>
+</head>
+<body>
+<header><h1>Venda fora da loja</h1><p id="cab">S.W.W.S Vendas</p></header>
+<nav id="nav" hidden><button data-t="lista">Produtos</button><button data-t="carrinho">Venda</button><button data-t="minhas">Minhas vendas</button></nav>
+<main id="m"><p class="vazio">Carregando…</p></main>
+<div class="barra" id="barra" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+"use strict";
+// Central da S.W.W.S (chave pública: só chama as funções da venda fora da loja)
+const NUVEM = window.SWWS_NUVEM || {
+  url: "https://zfupbpazebjzxglthzfl.supabase.co",
+  key: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpmdXBicGF6ZWJqenhnbHRoemZsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIzNzIzODIsImV4cCI6MjEwNzk0ODM4Mn0.HVaXqPfuD1cLFIM12TyBdMLztRH7Mb9sD41NkGiGgfk"
+};
+const SEM_LOJA_S = 30;                               // sem a loja ler o pedido nesse tempo: avisa e deixa cancelar
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const brl = v => "R$ " + Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const qt = v => Number(v || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const r2 = v => Math.round(Number(v || 0) * 100) / 100;
+const hora = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); };
+const mem = {
+  get(k, p) { try { const v = localStorage.getItem("swws_rua_" + k); return v == null ? p : JSON.parse(v); } catch (_) { return p; } },
+  set(k, v) { try { v == null ? localStorage.removeItem("swws_rua_" + k) : localStorage.setItem("swws_rua_" + k, JSON.stringify(v)); } catch (_) { } },
+};
+let TOKEN = mem.get("t", "");
+(() => {                                             // o QR traz "#t=código": guarda e tira da barra de endereço
+  const m = location.hash.match(/[#&]t=([A-Za-z0-9_\-]+)/);
+  if (m) {
+    if (m[1] !== TOKEN) ["lista", "hash", "carrinho", "tirados", "pedido", "fila"].forEach(k => mem.set(k, null));
+    TOKEN = m[1]; mem.set("t", TOKEN);
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (_) { }
+  }
+})();
+const E = {                                          // estado do telefone
+  tela: "lista", nome: "", cfg: {}, lista: mem.get("lista", null), hash: mem.get("hash", null), listaEm: null,
+  carrinho: mem.get("carrinho", []),                 // [{p, d, un, q, u}]
+  tirados: mem.get("tirados", []),                   // o que o vendedor tirou ou diminuiu (viaja com o pedido)
+  fila: mem.get("fila", []),                         // desistências que ainda não subiram (sem sinal)
+  pedido: mem.get("pedido", null),                   // {id, em, total, visto}
+  pedidos: [], busca: "", erro: "", semSinal: false, pag: { tipo: "", cartao: "", parcelas: 1, nfce: false, doc: "", fone: "" },
+};
+const salva = () => { mem.set("carrinho", E.carrinho); mem.set("tirados", E.tirados); mem.set("pedido", E.pedido); mem.set("fila", E.fila); };
+const total = () => r2(E.carrinho.reduce((s, i) => s + r2(i.q * i.u), 0));
+const toast = t => { const d = document.createElement("div"); d.textContent = t; const c = $("#toast"); while (c.children.length > 1) c.firstChild.remove(); c.append(d); setTimeout(() => d.remove(), 3000); };
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16); }));
+
+async function rpc(nome, corpo) {
+  const r = await fetch(NUVEM.url.replace(/\/$/, "") + "/rest/v1/rpc/" + nome, { method: "POST",
+    headers: { "Content-Type": "application/json", apikey: NUVEM.key, Authorization: "Bearer " + NUVEM.key }, body: JSON.stringify(corpo) });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+const ERROS = { codigo_invalido: "Este telefone não está mais ligado à loja. Peça um QR novo ao administrador.",
+  licenca_bloqueada: "O sistema da loja está bloqueado. Fale com a loja.", muitos_pedidos: "Há vendas demais esperando a loja. Termine as anteriores.",
+  pedido_nao_encontrado: "Esta venda já terminou.", a_loja_ja_leu: "A loja já recebeu esta venda: aguarde a resposta." };
+
+// ------------------------------------------------------------------ nuvem
+let ocupado = false;
+async function sincroniza() {
+  if (!TOKEN || ocupado) return;
+  ocupado = true;
+  try {
+    const r = await rpc("swws_vrua_estado", { p_token: TOKEN, p_hash: E.lista ? E.hash : null });
+    E.semSinal = false;
+    if (!r.ok) { E.erro = ERROS[r.erro] || "A nuvem recusou: " + r.erro; if (r.erro === "codigo_invalido") { TOKEN = ""; mem.set("t", null); } desenha(); return; }
+    const antes = JSON.stringify(vista());
+    E.erro = ""; E.nome = r.nome; E.cfg = r.cfg || {}; E.pedidos = r.pedidos || []; E.listaEm = r.lista_em;
+    if (r.lista) { E.lista = r.lista; E.hash = r.hash; mem.set("lista", r.lista); mem.set("hash", r.hash); }
+    await sobeFila();
+    if (E.pedido && !pedidoAtual() && Date.now() - E.pedido.em > 15000) {      // o pedido não está mais na nuvem
+      E.pedido = null; if (E.tela === "pedido") E.tela = "carrinho"; salva(); toast("Esta venda não está mais na fila da loja.");
+    }
+    aplicaPedido();
+    if (JSON.stringify(vista()) !== antes || !pintado) desenha(); else cabecalho();
+  } catch (e) { E.semSinal = true; cabecalho(); if (!pintado) desenha(); }
+  finally { ocupado = false; }
+}
+let pintado = false;
+const vista = () => [E.tela, E.pedido && E.pedido.id, pedidoAtual(), E.cfg, E.lista && E.hash, E.erro, E.tela === "minhas" ? E.pedidos : 0];
+const pedidoAtual = () => E.pedido ? E.pedidos.find(p => p.id === E.pedido.id) || null : null;
+async function sobeFila() {                          // desistências registradas sem sinal
+  while (E.fila.length) {
+    const f = E.fila[0], r = await rpc("swws_vrua_pedir", { p_token: TOKEN, p_id: f.id, p_pedido: f.pedido });
+    if (!r.ok && r.erro !== "muitos_pedidos") break;
+    if (!r.ok) return;
+    E.fila.shift(); salva();
+  }
+}
+function aplicaPedido() {
+  const p = pedidoAtual(), r = p && p.resposta;
+  if (!E.pedido) return;
+  if (r && r.aviso && r.aviso_n !== E.pedido.avisoVisto) { E.pedido.avisoVisto = r.aviso_n; salva(); toast(r.aviso); }
+  if (r && r.estado === "CONFERIR" && !E.pedido.conferido) {     // a loja corrigiu a venda: o carrinho passa a ser o dela
+    E.carrinho = (r.itens || []).map(i => ({ p: i.p, d: i.d, un: i.un || "", q: i.q, u: i.u }));
+    E.pedido.conferido = true; salva();
+  }
+  if (r && ["CONCLUIDA"].includes(r.estado) && !E.pedido.limpo) { E.carrinho = []; E.pedido.limpo = true; salva(); }
+}
+
+// ------------------------------------------------------------------ carrinho
+function registra(i, qn, como) {                     // tudo o que sai do carrinho fica anotado e viaja para a loja
+  E.tirados.push({ p: i.p, d: i.d, q: i.q, qn, u: i.u, em: new Date().toISOString(), como, quem: E.nome });
+}
+function poe(prod, q) {
+  const [id, d, , un, u] = prod, ja = E.carrinho.find(i => i.p === id);
+  if (ja) ja.q = r2x(ja.q + q); else E.carrinho.push({ p: id, d, un, q, u });
+  salva(); toast(qt(q) + " × " + d);
+}
+const r2x = v => Math.round(v * 1000) / 1000;
+const fracionada = un => ((E.lista && E.lista.fracionadas) || []).includes(String(un || "").toUpperCase());
+function tocaProduto(id) {
+  const prod = E.lista.itens.find(i => i[0] === id);
+  if (!prod) return;
+  if (!fracionada(prod[3])) { poe(prod, 1); desenha(); return; }
+  janela(`<h3>${esc(prod[1])}</h3><label class="cp">Quantidade (${esc(prod[3])})<input id="jq" inputmode="decimal" placeholder="0,000"></label>
+    <div class="g2"><button data-f>Voltar</button><button class="ouro" id="jok">Adicionar</button></div>`, j => {
+    $("#jq", j).focus();
+    $("#jok", j).onclick = () => { const q = Number(String($("#jq", j).value).replace(",", ".")); if (!(q > 0) || q > 9999) { toast("Quantidade inválida."); return; } poe(prod, r2x(q)); fecha(); desenha(); };
+  });
+}
+function mudaQtd(id, d) {
+  const i = E.carrinho.find(x => x.p === id);
+  if (!i) return;
+  if (d > 0) { i.q = r2x(i.q + 1); salva(); desenha(); return; }
+  if (!E.cfg.tirar) { toast("Seu usuário não pode tirar itens na rua."); return; }
+  const nq = fracionada(i.un) ? 0 : r2x(i.q - 1);
+  if (nq <= 0) {
+    janela(`<h3>Tirar ${esc(i.d)}?</h3><p class="dica">Fica registrado com o seu nome e a hora, e vai para a loja.</p>
+      <div class="g2"><button data-f>Voltar</button><button class="ver" id="jok">Tirar</button></div>`, j => {
+      $("#jok", j).onclick = () => { registra(i, 0, "TIROU"); E.carrinho = E.carrinho.filter(x => x !== i); salva(); fecha(); desenha(); };
+    });
+    return;
+  }
+  registra(i, nq, "QTD"); i.q = nq; salva(); desenha();
+}
+function desistir() {
+  janela(`<h3>Desistir desta venda?</h3><p class="dica">Os ${E.carrinho.length} produto(s) saem da venda. Fica registrado com o seu nome e a hora, e vai para a loja.</p>
+    <div class="g2"><button data-f>Voltar</button><button class="ver" id="jok">Desistir</button></div>`, j => {
+    $("#jok", j).onclick = async () => {
+      E.carrinho.forEach(i => registra(i, 0, "DESISTIU"));
+      E.fila.push({ id: uuid(), pedido: { tipo: "DESISTIU", tirados: E.tirados } });
+      E.carrinho = []; E.tirados = []; E.pedido = null; salva(); fecha(); E.tela = "lista"; desenha();
+      try { await sobeFila(); } catch (_) { toast("Sem sinal: o registro sobe quando a internet voltar."); }
+    };
+  });
+}
+
+// ------------------------------------------------------------------ cobrar
+async function envia() {
+  const g = E.pag;
+  if (!g.tipo) { toast("Escolha PIX ou cartão."); return; }
+  if (g.nfce && g.doc && ![11, 14].includes(g.doc.replace(/\D/g, "").length)) { toast("CPF com 11 números ou CNPJ com 14."); return; }
+  const id = uuid(), ped = { tipo: "VENDA", itens: E.carrinho.map(i => ({ p: i.p, d: i.d, q: i.q, u: i.u })), total: total(),
+    pag: g.tipo === "PIX" ? { tipo: "PIX" } : { tipo: "CARTAO", cartao: g.cartao, parcelas: g.cartao === "CREDITO" ? g.parcelas : 1 },
+    nfce: !!g.nfce, doc: g.nfce ? g.doc : "", fone: g.fone, tirados: E.tirados, lista_em: E.listaEm };
+  const b = $("#benv"); if (b) b.disabled = true;
+  try {
+    const r = await rpc("swws_vrua_pedir", { p_token: TOKEN, p_id: id, p_pedido: ped });
+    if (!r.ok) { toast(ERROS[r.erro] || "A nuvem recusou: " + r.erro); if (b) b.disabled = false; return; }
+  } catch (_) { toast("Sem sinal. A venda não foi enviada: tente de novo."); if (b) b.disabled = false; return; }
+  E.pedido = { id, em: Date.now(), total: ped.total }; E.tirados = []; E.tela = "pedido"; salva(); desenha(); tique();
+}
+async function acao(a) {
+  try {
+    const r = await rpc("swws_vrua_acao", { p_token: TOKEN, p_id: E.pedido.id, p_acao: a });
+    if (!r.ok) { toast(ERROS[r.erro] || "A nuvem recusou: " + r.erro); return; }
+    E.pedido.esperando = Date.now(); desenha(); tique();
+  } catch (_) { toast("Sem sinal. Tente de novo."); }
+}
+async function cancelaNaoLido() {
+  try {
+    const r = await rpc("swws_vrua_cancelar", { p_token: TOKEN, p_id: E.pedido.id });
+    if (!r.ok) { toast(ERROS[r.erro] || "Não deu para cancelar."); return; }
+    E.pedido = null; E.tela = "carrinho"; salva(); desenha(); toast("Venda não enviada. Nada foi cobrado.");
+  } catch (_) { toast("Sem sinal. Tente de novo."); }
+}
+function novaVenda() { E.pedido = null; E.carrinho = []; E.pag = { tipo: "", cartao: "", parcelas: 1, nfce: false, doc: "", fone: "" }; E.tela = "lista"; salva(); desenha(); }
+function voltaAoCarrinho() { E.pedido = null; E.tela = "carrinho"; salva(); desenha(); }
+
+// ------------------------------------------------------------------ telas
+function cabecalho() {
+  const l = E.lista;
+  $("#cab").textContent = !TOKEN ? "S.W.W.S Vendas" : [E.nome, l && l.loja, E.semSinal ? "sem sinal" : (l && l.em ? "lista " + hora(l.em) : "")].filter(Boolean).join(" · ");
+}
+function janela(html, liga) {
+  fecha();
+  const f = document.createElement("div"); f.className = "fundo"; f.id = "jan"; f.innerHTML = `<div class="jan" role="dialog" aria-modal="true">${html}</div>`;
+  f.onclick = e => { if (e.target === f || e.target.closest("[data-f]")) fecha(); };
+  document.body.append(f); if (liga) liga(f);
+}
+function fecha() { const j = $("#jan"); if (j) j.remove(); }
+function desenha() {
+  pintado = true; cabecalho();
+  const m = $("#m"), nav = $("#nav"), barra = $("#barra");
+  barra.hidden = true; barra.innerHTML = "";
+  if (!TOKEN || E.erro) {
+    nav.hidden = true;
+    m.innerHTML = `<div class="cd"><h2>${TOKEN ? "Sem acesso" : "Telefone não ligado"}</h2><p>${esc(E.erro || "Abra esta página pelo QR que o administrador gera no S.W.W.S Vendas, em Operação › Vendas do celular.")}</p></div>`;
+    return;
+  }
+  if (!E.lista) { nav.hidden = true; m.innerHTML = `<p class="vazio">${E.semSinal ? "Sem sinal. A lista de produtos desce quando a internet voltar." : "Baixando a lista de produtos…"}</p>`; return; }
+  if (E.pedido && E.tela !== "minhas") E.tela = "pedido";
+  nav.hidden = E.tela === "pedido" || E.tela === "cobrar";
+  $$("button", nav).forEach(b => { b.classList.toggle("on", b.dataset.t === E.tela); if (b.dataset.t === "carrinho") b.textContent = "Venda" + (E.carrinho.length ? " (" + E.carrinho.length + ")" : ""); });
+  ({ lista: tLista, carrinho: tCarrinho, cobrar: tCobrar, pedido: tPedido, minhas: tMinhas }[E.tela] || tLista)(m, barra);
+}
+function tLista(m, barra) {
+  m.innerHTML = `<input id="bus" type="search" placeholder="Nome ou código de barras" autocomplete="off" value="${esc(E.busca)}" aria-label="Buscar produto">
+    <div id="res" style="display:flex;flex-direction:column;gap:6px"></div><p class="rod">Preço e estoque da lista são só guia: a loja confere tudo antes de cobrar.</p>`;
+  const pinta = () => {
+    const t = E.busca.trim().toLowerCase(), so = t.replace(/\D/g, "");
+    let l = E.lista.itens;
+    if (t) l = l.filter(i => i[1].toLowerCase().includes(t) || (so.length >= 3 && String(i[2]).includes(so)));
+    const exato = so.length >= 8 ? E.lista.itens.find(i => String(i[2]) === so) : null;
+    if (exato) { E.busca = ""; $("#bus").value = ""; tocaProduto(exato[0]); return; }
+    $("#res").innerHTML = l.slice(0, 60).map(i => `<div class="pr ${i[5] <= 0 ? "sem" : ""}" role="button" tabindex="0" data-p="${i[0]}"><div><b>${esc(i[1])}</b><small>${esc(i[2] || "sem código")} · ${esc(i[3])}</small></div>
+      <div class="v">${brl(i[4])}<small>${i[5] > 0 ? "estoque " + qt(i[5]) : "sem estoque"}</small></div></div>`).join("")
+      || `<p class="vazio">Nenhum produto com “${esc(E.busca)}”.</p>`;
+    if (l.length > 60) $("#res").insertAdjacentHTML("beforeend", `<p class="rod">Mostrando 60 de ${l.length}. Digite mais para achar.</p>`);
+  };
+  $("#bus").oninput = e => { E.busca = e.target.value; pinta(); };
+  $("#res").onclick = e => { const p = e.target.closest("[data-p]"); if (p) tocaProduto(+p.dataset.p); };
+  $("#res").onkeydown = e => { if (e.key === "Enter") { const p = e.target.closest("[data-p]"); if (p) tocaProduto(+p.dataset.p); } };
+  pinta(); barraVenda(barra, "Ver a venda", () => { E.tela = "carrinho"; desenha(); });
+}
+function barraVenda(barra, txt, f, id) {
+  if (!E.carrinho.length) return;
+  barra.hidden = false;
+  barra.innerHTML = `<div><div class="t"><small>${E.carrinho.length} produto(s)</small><b>${brl(total())}</b></div><button class="ouro" ${id ? `id="${id}"` : ""}>${txt}</button></div>`;
+  $("button", barra).onclick = f;
+}
+function tCarrinho(m, barra) {
+  if (!E.carrinho.length) { m.innerHTML = `<p class="vazio">A venda está vazia. Toque em Produtos para começar.</p>`; return; }
+  m.innerHTML = `<div class="cd">${E.carrinho.map(i => `<div class="it"><div><b>${esc(i.d)}</b><br><small>${qt(i.q)} ${esc(i.un)} × ${brl(i.u)}</small></div>
+      <div style="text-align:right"><b>${brl(r2(i.q * i.u))}</b></div>
+      <div class="q">${E.cfg.tirar ? `<button data-m="${i.p}" aria-label="Diminuir ou tirar ${esc(i.d)}">−</button>` : ""}<span>${qt(i.q)}</span>${fracionada(i.un) ? "" : `<button data-a="${i.p}" aria-label="Aumentar ${esc(i.d)}">+</button>`}</div><div></div></div>`).join("")}
+    <div class="tot"><span>Total</span><span>${brl(total())}</span></div></div>
+    <p class="dica">${E.cfg.tirar ? "Tirar ou diminuir um item fica registrado com o seu nome e a hora, e vai para a loja." : "Seu usuário não tira itens na rua. Se o cliente mudar de ideia, desista da venda e comece outra (fica registrado)."}</p>
+    <button class="ver" id="bdes">Desistir da venda</button>`;
+  m.onclick = e => { const a = e.target.closest("[data-a]"), b = e.target.closest("[data-m]"); if (a) mudaQtd(+a.dataset.a, 1); else if (b) mudaQtd(+b.dataset.m, -1); };
+  $("#bdes").onclick = desistir;
+  barraVenda(barra, "Cobrar", () => { E.tela = "cobrar"; desenha(); });
+}
+function tCobrar(m, barra) {
+  const g = E.pag, l = E.lista, c = E.cfg;
+  if (!E.carrinho.length) { E.tela = "carrinho"; desenha(); return; }
+  if (g.tipo === "PIX" && !l.pix) g.tipo = "";
+  if (g.tipo === "CARTAO" && !c.maq) g.tipo = "";
+  m.onclick = null;
+  m.innerHTML = `<div class="cd"><h2>Como o cliente paga?</h2>
+      <div class="g3"><button data-pg="PIX" class="${g.tipo === "PIX" ? "on2" : ""}" ${l.pix ? "" : "disabled"}>PIX</button>
+        <button data-pg="DEBITO" class="${g.tipo === "CARTAO" && g.cartao === "DEBITO" ? "on2" : ""}" ${c.maq ? "" : "disabled"}>Débito</button>
+        <button data-pg="CREDITO" class="${g.tipo === "CARTAO" && g.cartao === "CREDITO" ? "on2" : ""}" ${c.maq ? "" : "disabled"}>Crédito</button></div>
+      ${g.tipo === "CARTAO" && g.cartao === "CREDITO" ? `<label class="cp">Parcelas<select id="par">${[...Array(12)].map((_, k) => `<option value="${k + 1}" ${g.parcelas === k + 1 ? "selected" : ""}>${k + 1}× de ${brl(total() / (k + 1))}</option>`).join("")}</select></label>` : ""}
+      ${l.pix ? "" : `<p class="dica">PIX: a loja ainda não tem o PIX automático do banco.</p>`}
+      ${c.maq ? `<p class="dica">Cartão: ${esc(c.maq_nome || "maquininha do vendedor")}.</p>` : `<p class="dica">Cartão: não há maquininha ligada ao seu telefone.</p>`}</div>
+    <div class="cd"><label class="sw" ${l.nfce ? "" : "hidden"}><span>Emitir NFC-e</span><input type="checkbox" id="nf" ${g.nfce ? "checked" : ""}></label>
+      ${g.nfce ? `<label class="cp">CPF ou CNPJ na nota (opcional)<input id="doc" inputmode="numeric" maxlength="18" value="${esc(g.doc)}"></label>` : ""}
+      <label class="cp">WhatsApp do cliente (opcional)<input id="fon" inputmode="tel" maxlength="20" placeholder="(67) 99999-0000" value="${esc(g.fone)}"></label></div>
+    <button id="bvol">Voltar para a venda</button>`;
+  $$("[data-pg]", m).forEach(b => b.onclick = () => { const t = b.dataset.pg; if (t === "PIX") { g.tipo = "PIX"; g.cartao = ""; } else { g.tipo = "CARTAO"; g.cartao = t; } desenha(); });
+  const par = $("#par"); if (par) par.onchange = () => { g.parcelas = +par.value; };
+  const nf = $("#nf"); if (nf) nf.onchange = () => { g.nfce = nf.checked; desenha(); };
+  const doc = $("#doc"); if (doc) doc.oninput = () => { g.doc = doc.value; };
+  $("#fon").oninput = e => { g.fone = e.target.value; };
+  $("#bvol").onclick = () => { E.tela = "carrinho"; desenha(); };
+  barraVenda(barra, "Enviar para a loja", envia, "benv");
+}
+const itensDe = r => r && r.itens && r.itens.length ? `<div class="cd">${r.itens.map(i => `<div class="rw"><span>${qt(i.q)} × ${esc(i.d)}</span><b>${brl(i.t)}</b></div>`).join("")}<div class="tot"><span>Total</span><span>${brl(r.total)}</span></div></div>` : "";
+function tPedido(m) {
+  const p = pedidoAtual(), r = p && p.resposta, seg = Math.round((Date.now() - E.pedido.em) / 1000);
+  m.onclick = null;
+  const esperaAcao = E.pedido.esperando && Date.now() - E.pedido.esperando < 15000 && p && p.acao;
+  if (!r || esperaAcao) {
+    const lido = p && p.lido;
+    if (!r && !lido && seg >= SEM_LOJA_S) {
+      m.innerHTML = `<div class="cd"><h2>A loja não respondeu</h2><div class="pg av">A venda de ${brl(E.pedido.total)} está na fila, mas o computador da loja ainda não leu. Pode estar desligado ou sem internet. <b>Nada foi cobrado.</b></div>
+        <p class="dica">Você pode continuar esperando ou cancelar o envio e tentar mais tarde.</p><div class="g2"><button class="ver" id="bcan">Cancelar o envio</button><button id="besp">Continuar esperando</button></div></div>`;
+      $("#bcan").onclick = cancelaNaoLido; $("#besp").onclick = () => { E.pedido.em = Date.now(); salva(); desenha(); };
+      return;
+    }
+    m.innerHTML = `<div class="cd"><h2>${lido || esperaAcao ? "A loja está conferindo a venda" : "Enviando para a loja"}</h2><div class="gira" aria-hidden="true"></div>
+      <p class="dica" style="text-align:center">${lido || esperaAcao ? "Preço, estoque e total são conferidos no sistema da loja." : "Aguardando o computador da loja."} ${brl(E.pedido.total)}</p></div>`;
+    return;
+  }
+  const st = r.estado, msg = r.mensagem ? `<div class="pg ${st === "CONCLUIDA" ? "ok" : st === "PAGO" ? "ok" : "av"}">${esc(r.mensagem)}</div>` : "";
+  if (st === "CONFERIR") {
+    m.innerHTML = `<div class="cd prim"><h2>Confira a venda</h2><div class="pg av">${esc(r.mensagem)}</div><ul class="mu">${(r.mudou || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+      ${r.itens && r.itens.length ? `<div class="cd">${r.itens.map(i => `<div class="rw"><span>${qt(i.q)} × ${esc(i.d)}</span><b>${brl(i.t)}</b></div>`).join("")}<div class="tot"><span>Total da loja</span><span>${brl(r.total)}</span></div></div>` : ""}
+      <p class="dica">Nada foi cobrado. A venda no telefone já está com os valores da loja.</p><button class="ouro" id="bok">${r.itens && r.itens.length ? "Ver a venda corrigida" : "Voltar"}</button>`;
+    $("#bok").onclick = voltaAoCarrinho; return;
+  }
+  if (st === "RECUSADA") {
+    m.innerHTML = `<div class="cd"><h2>A loja não aceitou a venda</h2><div class="pg er">${esc(r.mensagem)}</div><p class="dica">Nada foi cobrado.</p><button class="ouro" id="bok">Voltar para a venda</button></div>`;
+    $("#bok").onclick = voltaAoCarrinho; return;
+  }
+  if (st === "CANCELADA") {
+    m.innerHTML = `<div class="cd"><h2>Venda cancelada</h2><div class="pg av">${esc(r.mensagem)}</div><div class="g2"><button id="bok">Voltar para a venda</button><button class="ouro" id="bno">Nova venda</button></div></div>`;
+    $("#bok").onclick = voltaAoCarrinho; $("#bno").onclick = novaVenda; return;
+  }
+  if (st === "CONCLUIDA") {
+    const c = r.concluida || {}, n = c.nota, fone = String(c.fone || "").replace(/\D/g, "");
+    const url = n && /^https?:\/\//.test(n.url || "") ? n.url : "";
+    m.innerHTML = `<div class="cd prim"><h2>Venda concluída</h2><div class="pg ok">Venda nº <b>${esc(c.venda)}</b> · ${brl(c.total)} · ${esc(c.pago || "")}</div>
+      ${n && n.chave ? `<div><b>NFC-e nº ${esc(n.numero)}</b>${n.estado === "CONTINGENCIA" ? " (contingência: a loja imprime o cupom)" : ""}<div class="mono">${esc(n.chave)}</div></div>
+          ${url ? `<a class="bt" href="${esc(url)}" target="_blank" rel="noopener">Ver a nota na SEFAZ</a>` : ""}`
+        : c.pediu_nfce ? (c.nota_falha ? `<div class="pg av">A NFC-e não saiu: ${esc(c.nota_falha)} A loja emite depois.</div>` : `<div class="pg in">A NFC-e está sendo emitida…</div>`) : ""}
+      ${c.texto ? `<a class="bt" href="https://wa.me/${fone ? "55" + esc(fone) : ""}?text=${encodeURIComponent(c.texto)}" target="_blank" rel="noopener">Enviar o cupom por WhatsApp</a>` : ""}
+      <button class="ouro" id="bno">Nova venda</button></div>${itensDe(r)}`;
+    $("#bno").onclick = novaVenda;
+    return;
+  }
+  let corpo = "";
+  if (st === "PIX") {
+    corpo = `<h2>PIX de ${brl(r.total)}</h2><div class="qr">${r.pix.svg}</div><p class="dica" style="text-align:center">O cliente lê o QR no aplicativo do banco. A venda conclui sozinha quando o banco confirmar.</p>
+      <button id="bcop">Copiar o código PIX</button>${E.cfg.maq ? `<div class="g2"><button data-ac="DEBITO">Trocar para débito</button><button data-ac="CREDITO">Trocar para crédito</button></div>` : ""}<button class="ver" data-ac="DESISTIR">Desistir da venda</button>`;
+  } else if (st === "CARTAO") {
+    corpo = `<h2>Cartão · ${brl(r.total)}</h2><div class="gira" aria-hidden="true"></div><div class="pg in">${esc((r.maq && r.maq.texto) || "Na maquininha.")}</div><button class="ver" data-ac="CANCELAR_CARTAO">Cancelar a cobrança</button>`;
+  } else if (st === "CARTAO_NAO" || st === "PIX_FALHOU") {
+    corpo = `<h2>${st === "CARTAO_NAO" ? "Cartão não aprovado" : "PIX não gerado"}</h2><div class="pg er">${esc(r.mensagem)}</div>
+      <div class="g3"><button data-ac="PIX" ${E.lista.pix ? "" : "disabled"}>PIX</button><button data-ac="DEBITO" ${E.cfg.maq ? "" : "disabled"}>Débito</button><button data-ac="CREDITO" ${E.cfg.maq ? "" : "disabled"}>Crédito</button></div><button class="ver" data-ac="DESISTIR">Desistir da venda</button>`;
+  } else corpo = `<h2>${st === "PAGO" ? "Pagamento confirmado" : "Venda na loja"}</h2>${st === "PAGO" ? `<div class="gira" aria-hidden="true"></div>` : ""}${msg}`;
+  m.innerHTML = `<div class="cd prim">${corpo}</div>${itensDe(r)}<p class="rod">Venda nº ${esc(r.numero)} na loja${r.em ? " · " + hora(r.em) : ""}</p>`;
+  const bc = $("#bcop"); if (bc) bc.onclick = async () => { try { await navigator.clipboard.writeText(r.pix.payload); toast("Código PIX copiado."); } catch (_) { toast("Não deu para copiar."); } };
+  $$("[data-ac]", m).forEach(b => b.onclick = () => {
+    const t = b.dataset.ac;
+    if (t === "DESISTIR") { janela(`<h3>Desistir desta venda?</h3><p class="dica">A venda fica cancelada na loja, com o seu nome.</p><div class="g2"><button data-f>Voltar</button><button class="ver" id="jok">Desistir</button></div>`, j => { $("#jok", j).onclick = () => { fecha(); acao({ tipo: "DESISTIR" }); }; }); return; }
+    acao(t === "DEBITO" || t === "CREDITO" ? { tipo: "CARTAO", cartao: t, parcelas: 1 } : { tipo: t });
+  });
+}
+const NOMES = { PIX: "Aguardando o PIX", CARTAO: "Na maquininha", CARTAO_NAO: "Cartão não aprovado", PIX_FALHOU: "PIX não gerado", PAGO: "Pago", CONCLUIDA: "Concluída", CANCELADA: "Cancelada", RECUSADA: "Não aceita", CONFERIR: "Voltou para conferir", NO_CAIXA: "No caixa da loja" };
+function tMinhas(m) {
+  m.onclick = null;
+  m.innerHTML = E.pedidos.length ? E.pedidos.map(p => { const r = p.resposta || {}, c = r.concluida || {};
+    return `<div class="cd"><div class="rw"><b>${r.estado === "CONCLUIDA" ? "Venda nº " + esc(c.venda) : hora(p.criado)}</b><b>${brl(r.total != null ? r.total : p.total)}</b></div>
+      <div class="rw"><span class="dica">${hora(p.criado)} · ${esc(NOMES[r.estado] || (p.lido ? "A loja está conferindo" : "Na fila da loja"))}${c.nota && c.nota.numero ? " · NFC-e " + esc(c.nota.numero) : ""}</span>
+      ${!p.fim && (!E.pedido || E.pedido.id !== p.id) ? `<button data-ab="${p.id}" style="min-height:40px">Abrir</button>` : ""}</div></div>`; }).join("")
+    : `<p class="vazio">Nenhuma venda enviada ainda.</p>`;
+  m.insertAdjacentHTML("beforeend", `<p class="rod">As vendas terminadas saem desta lista depois de 1 dia. Na loja ficam gravadas.</p>${E.pedido ? `<button class="ouro" id="bat">Voltar para a venda em andamento</button>` : ""}`);
+  $$("[data-ab]", m).forEach(b => b.onclick = () => { const p = E.pedidos.find(x => x.id === b.dataset.ab); E.pedido = { id: p.id, em: Date.now(), total: p.total }; E.tela = "pedido"; salva(); desenha(); });
+  const bat = $("#bat"); if (bat) bat.onclick = () => { E.tela = "pedido"; desenha(); };
+}
+$("#nav").onclick = e => { const b = e.target.closest("[data-t]"); if (b) { E.tela = b.dataset.t; desenha(); } };
+
+// ------------------------------------------------------------------ relógio
+let relogio = null;
+function tique() {
+  clearTimeout(relogio);
+  const p = pedidoAtual(), ativo = E.pedido && !(p && p.fim && !(p.resposta && p.resposta.estado === "CONCLUIDA" && (p.resposta.concluida || {}).pediu_nfce && !(p.resposta.concluida || {}).nota));
+  relogio = setTimeout(async () => { await sincroniza(); if (E.pedido && E.tela === "pedido" && !(pedidoAtual() && pedidoAtual().resposta)) desenha(); tique(); }, document.hidden ? 20000 : ativo ? 2500 : 30000);
+}
+window.addEventListener("hashchange", () => { if (/[#&]t=/.test(location.hash)) location.reload(); });   // leu outro QR com a página aberta
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { sincroniza(); tique(); } });
+desenha(); sincroniza().then(tique);
+</script>
+</body>
+</html>
