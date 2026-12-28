@@ -9,7 +9,8 @@
 <!-- S.W.W.S Vendas · módulo Venda pelo celular · venda fora da loja (pela nuvem S.W.W.S).
      Publicar em https://swws.com.br/painelclient/venda/ (repositório swws-oficial/painelclient, pasta "venda").
      1.6.0: cliente informado no telefone (a loja cadastra), PIX com a chave PIX da loja (a loja confere) e serviço.
-     Fala só com as funções swws_vrua_estado, swws_vrua_pedir, swws_vrua_acao e swws_vrua_cancelar
+     1.7.0: "Enviar o PDF do cupom" (a loja manda o PDF pela nuvem e o telefone abre o Compartilhar).
+     Fala só com as funções swws_vrua_estado, swws_vrua_pedir, swws_vrua_acao, swws_vrua_cancelar e swws_vrua_pdf
      (central/supabase_migracao_venda_rua.sql). A lista de produtos é só guia: quem confere preço e estoque,
      cobra, grava a venda e emite a nota é o S.W.W.S Vendas da loja (app/venda_celular/rua.py). -->
 <style>
@@ -280,6 +281,43 @@ async function cancelaNaoLido() {
     E.pedido = null; E.tela = "carrinho"; salva(); desenha(); toast("Venda não enviada. Nada foi cobrado.");
   } catch (_) { toast("Sem sinal. Tente de novo."); }
 }
+// PDF do cupom fiscal: o link do WhatsApp não leva arquivo; o Compartilhar do telefone leva. O telefone pede o PDF,
+// a loja gera e manda pela nuvem (que apaga em 10 minutos), e o Compartilhar abre com o arquivo de verdade.
+const PDF = { id: "", arq: null, pedindo: false }, PDF_ROT = "Enviar o PDF do cupom", PDF_PRONTO = "PDF pronto: toque para enviar";
+async function pdfCupom(bt) {
+  const id = E.pedido && E.pedido.id; if (!id || PDF.pedindo) return;
+  if (PDF.id !== id) { PDF.id = id; PDF.arq = null; }
+  if (!PDF.arq) {
+    PDF.pedindo = true; bt.disabled = true; bt.textContent = "Pedindo o PDF à loja…";
+    try {
+      const fim = Date.now() + 60000;
+      for (;;) {
+        let r;
+        try { r = await rpc("swws_vrua_pdf", { p_token: TOKEN, p_id: id }); }
+        catch (e) { throw new Error(/HTTP 4/.test(e.message) ? "O PDF pelo telefone ainda não está ligado na nuvem. Fale com o suporte." : "Sem sinal agora. Tente de novo."); }
+        if (!r.ok) throw new Error(ERROS[r.erro] || "A nuvem recusou: " + r.erro);
+        if (r.arq) {
+          if (r.arq.erro || !r.arq.b64) throw new Error(r.arq.erro || "A loja não conseguiu gerar o PDF.");
+          const bin = atob(r.arq.b64), u = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+          PDF.arq = new File([u], r.arq.nome || "cupom_fiscal.pdf", { type: "application/pdf" });
+          break;
+        }
+        if (Date.now() > fim) throw new Error("A loja não mandou o PDF. Confira se o computador da loja está ligado e tente de novo.");
+        await new Promise(s => setTimeout(s, 2500));
+      }
+    } catch (e) { PDF.pedindo = false; toast(e.message); bt = $("#bpdf") || bt; bt.disabled = false; bt.textContent = PDF_ROT; return; }
+    PDF.pedindo = false; bt = $("#bpdf") || bt; bt.disabled = false; bt.textContent = PDF_PRONTO;
+  }
+  let pode = false; try { pode = !!(navigator.canShare && navigator.canShare({ files: [PDF.arq] })); } catch (_) { }
+  if (pode) {
+    try { await navigator.share({ files: [PDF.arq], title: "Cupom fiscal" }); return; }
+    catch (e) { if (e && (e.name === "AbortError" || e.name === "NotAllowedError")) return; }     // fechou, ou o navegador pede outro toque
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(PDF.arq); a.download = PDF.arq.name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast("Este navegador não compartilha arquivo: o PDF foi salvo. Anexe na conversa do WhatsApp.");
+}
 function novaVenda() { E.pedido = null; E.carrinho = []; E.pag = { tipo: "", cartao: "", parcelas: 1, nfce: false, doc: "", fone: "", nome: "" }; E.tela = "lista"; salva(); desenha(); }
 function voltaAoCarrinho() { E.pedido = null; E.tela = "carrinho"; salva(); desenha(); }
 
@@ -418,8 +456,10 @@ function tPedido(m) {
           ${url ? `<a class="bt" href="${esc(url)}" target="_blank" rel="noopener">Ver a nota na SEFAZ</a>` : ""}`
         : c.pediu_nfce ? (c.nota_falha ? `<div class="pg av">A NFC-e não saiu: ${esc(c.nota_falha)} A loja emite depois.</div>` : `<div class="pg in">A NFC-e está sendo emitida…</div>`) : ""}
       ${c.texto ? `<a class="bt" href="https://wa.me/${fone ? "55" + esc(fone) : ""}?text=${encodeURIComponent(c.texto)}" target="_blank" rel="noopener">Enviar o cupom por WhatsApp</a>` : ""}
+      ${c.pdf ? `<button id="bpdf">${PDF.id === E.pedido.id && PDF.arq ? PDF_PRONTO : PDF_ROT}</button>` : ""}
       ${cliDe(r)}<button class="ouro" id="bno">Nova venda</button></div>${itensDe(r)}`;
     $("#bno").onclick = novaVenda;
+    if ($("#bpdf")) $("#bpdf").onclick = e => pdfCupom(e.currentTarget);
     return;
   }
   let corpo = "";
