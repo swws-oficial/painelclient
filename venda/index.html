@@ -12,6 +12,8 @@
      1.7.0: "Enviar o PDF do cupom" (a loja manda o PDF pela nuvem e o telefone abre o Compartilhar).
      1.7.1: visual igual ao do aplicativo da loja (maquete aprovada): topo com a cor da etapa, campos e botões
             arredondados, itens em cartões, total em destaque. Só aparência: as funções são as mesmas.
+     1.8.0: botão da câmera em Produtos: lê o código de barras e põe o produto na venda. No iPhone o leitor é o
+            zxing.min.js desta mesma pasta (cópia de static/vendor/zxing.min.js do Vendas): publicar os dois juntos.
      Fala só com as funções swws_vrua_estado, swws_vrua_pedir, swws_vrua_acao, swws_vrua_cancelar e swws_vrua_pdf
      (central/supabase_migracao_venda_rua.sql). A lista de produtos é só guia: quem confere preço e estoque,
      cobra, grava a venda e emite a nota é o S.W.W.S Vendas da loja (app/venda_celular/rua.py). -->
@@ -107,6 +109,17 @@ label.cp{display:flex;flex-direction:column;gap:4px;font-size:13.5px;font-weight
 .nota{margin:0;font-size:12.5px;color:var(--txt2);line-height:1.35}
 .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;word-break:break-word}
 ul.mu{margin:0;padding-left:18px;font-size:14.5px}
+#bbus{display:grid;grid-template-columns:1fr 56px;gap:8px;align-items:center}
+#bcam{min-height:50px;height:50px;padding:0;background:var(--pet2);border-color:var(--pet2);color:var(--ouro2)}
+.cam{position:relative;background:#0A1F24;border-radius:14px;overflow:hidden;height:min(46vh,300px)}
+.cam video{width:100%;height:100%;object-fit:cover;display:block}
+.cam i{position:absolute;left:9%;right:9%;top:27.5%;height:45%;border:3px solid var(--ouro2);border-radius:12px;pointer-events:none}
+.cam.off{height:auto}.cam.off video,.cam.off i{display:none}
+#cluz{position:absolute;right:10px;bottom:10px;min-height:44px;font-size:14px}
+#cmsg{margin:0;min-height:44px;display:flex;align-items:center;justify-content:center}
+label.bt{font-weight:700;font-size:15.5px;border-radius:12px;min-height:50px;padding:8px 12px;border:2px solid var(--pet2);background:#fff;color:var(--pet2);cursor:pointer;display:flex;align-items:center;justify-content:center}
+label.bt:focus-within{outline:3px solid var(--pet3);outline-offset:2px}
+label.bt input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}
 #toast{position:fixed;left:12px;right:12px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:30;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
 #toast div{background:var(--pet);color:#fff;border-radius:22px;border:1px solid var(--ouro);padding:10px 16px;font-size:14.5px;max-width:520px;box-shadow:0 4px 12px rgba(4,45,53,.3)}
 </style>
@@ -217,7 +230,7 @@ function registra(i, qn, como) {                     // tudo o que sai do carrin
 function poe(prod, q) {
   const [id, d, , un, u] = prod, ja = E.carrinho.find(i => i.p === id);
   if (ja) ja.q = r2x(ja.q + q); else E.carrinho.push({ p: id, d, un, q, u });
-  salva(); toast(qt(q) + " × " + d);
+  salva(); if (!$("#cam")) toast(qt(q) + " × " + d);         // com a câmera aberta o recado sai nela
 }
 const r2x = v => Math.round(v * 1000) / 1000;
 const fracionada = un => ((E.lista && E.lista.fracionadas) || []).includes(String(un || "").toUpperCase());
@@ -351,6 +364,123 @@ async function pdfCupom(bt) {
 function novaVenda() { E.pedido = null; E.carrinho = []; E.pag = { tipo: "", cartao: "", parcelas: 1, nfce: false, doc: "", fone: "", nome: "" }; E.tela = "lista"; salva(); desenha(); }
 function voltaAoCarrinho() { E.pedido = null; E.tela = "carrinho"; salva(); desenha(); }
 
+// ------------------------------------------------------------------ câmera (código de barras)
+// Android/Chrome lê com o BarcodeDetector do próprio navegador; iPhone e os outros, com o zxing.min.js desta pasta.
+const CAM = { s: null, t: 0, vez: 0, det: undefined, zx: null, c: "", em: 0 };
+const FORMATOS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf", "codabar"];
+function paraCamera() {
+  CAM.vez++; clearTimeout(CAM.t);
+  if (CAM.s) { CAM.s.getTracks().forEach(t => t.stop()); CAM.s = null; }
+}
+async function detector() {
+  if (CAM.det !== undefined) return CAM.det;
+  CAM.det = null;
+  try {
+    if ("BarcodeDetector" in window) {
+      const tem = await BarcodeDetector.getSupportedFormats(), f = FORMATOS.filter(x => tem.includes(x));
+      if (f.includes("ean_13")) CAM.det = new BarcodeDetector({ formats: f });
+    }
+  } catch (_) { }
+  return CAM.det;
+}
+function zxing() {
+  return CAM.zx || (CAM.zx = new Promise((ok, erro) => {
+    const s = document.createElement("script"); s.src = "zxing.min.js?v=0.23.0";
+    s.onload = () => {
+      const Z = window.ZXing, F = Z.BarcodeFormat, h = new Map([[Z.DecodeHintType.TRY_HARDER, true],
+        [Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.CODABAR]]]);
+      const leitor = new Z.MultiFormatReader(); leitor.setHints(h);
+      ok((g, w, a) => {                              // -> código ou ""
+        const d = g.getImageData(0, 0, w, a).data, l = new Uint8ClampedArray(w * a);
+        for (let i = 0, j = 0; i < d.length; i += 4, j++) l[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+        try { return leitor.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(l, w, a)))).getText(); } catch (_) { return ""; }
+      });
+    };
+    s.onerror = () => { s.remove(); CAM.zx = null; erro(new Error("leitor")); };
+    document.head.append(s);
+  }));
+}
+function bip(certo) {
+  try { navigator.vibrate && navigator.vibrate(certo ? 60 : [80, 60, 80]); } catch (_) { }
+  try {
+    const a = CAM.som || (CAM.som = new AudioContext()), o = a.createOscillator(), g = a.createGain();
+    o.frequency.value = certo ? 1250 : 330; g.gain.value = .12; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + (certo ? .09 : .25));
+  } catch (_) { }
+}
+function camMsg(cls, t) { const p = $("#cmsg"); if (p) { p.className = "pg " + cls; p.textContent = t; } }
+function lido(cod, daFoto) {
+  cod = String(cod || "").trim();
+  const agora = Date.now(), repete = cod === CAM.c && agora - CAM.em < 1500;
+  if (!cod || !$("#cmsg")) return;
+  CAM.c = cod; CAM.em = agora;                       // parado na frente da câmera conta uma vez: só de novo 1,5 s depois de sair
+  if (repete && !daFoto) return;
+  const n = c => String(c || "").trim().replace(/^0+(?=.)/, ""), prod = E.lista.itens.find(i => i[2] && String(i[2]) === cod)
+    || E.lista.itens.find(i => i[2] && n(i[2]) === n(cod));          // UPC de 12 números = EAN com zero na frente
+  if (!prod) { bip(false); camMsg("er", "Código " + cod + " não está na lista."); return; }
+  bip(true); tocaProduto(prod[0]);                   // por peso ou metro: fecha a câmera e pergunta a quantidade
+  const i = E.carrinho.find(x => x.p === prod[0]);
+  if (i) camMsg("ok", "✓ " + prod[1] + " · " + qt(i.q) + " na venda");
+}
+function semCamera(t) { const c = $("#cam"); if (!c) return; c.classList.add("off"); camMsg("av", t); }
+async function abreCamera() {
+  janela(`<h3>Ler código de barras</h3><div class="cam" id="cam"><video id="cvid" playsinline muted></video><i></i><button id="cluz" hidden>Lanterna</button></div>
+    <p id="cmsg" class="pg in" role="status">Abrindo a câmera…</p>
+    <div class="g2"><label class="bt">Tirar foto<input type="file" id="cfoto" accept="image/*" capture="environment"></label><button class="ouro" data-f>Pronto</button></div>`);
+  $("#cfoto").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) leFoto(f); };
+  const vez = CAM.vez, vale = () => vez === CAM.vez && !!$("#cvid"); CAM.c = "";
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { semCamera("Este navegador não abre a câmera ao vivo. Use Tirar foto ou digite o código."); return; }
+  let s;
+  try {
+    s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+  } catch (e) {
+    if (vale()) semCamera(e.name === "NotAllowedError" ? "A câmera está bloqueada. Permita a câmera para este site no navegador, ou use Tirar foto."
+      : "Não consegui abrir a câmera. Use Tirar foto ou digite o código.");
+    return;
+  }
+  if (!vale()) { s.getTracks().forEach(t => t.stop()); return; }     // fechou antes de a câmera abrir
+  CAM.s = s;
+  const v = $("#cvid"), trilho = s.getVideoTracks()[0], cap = trilho.getCapabilities ? trilho.getCapabilities() : {};
+  v.srcObject = s; await v.play().catch(() => { });
+  if (cap.torch) { const b = $("#cluz"); let on = false; if (b) { b.hidden = false; b.onclick = () => { on = !on; trilho.applyConstraints({ advanced: [{ torch: on }] }).catch(() => { }); }; } }
+  if (cap.focusMode && cap.focusMode.includes("continuous")) trilho.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => { });
+  const det = await detector();
+  let zx = null;
+  if (!det) { try { zx = await zxing(); } catch (_) { if (vale()) { paraCamera(); semCamera("O leitor não carregou (sem sinal?). Digite o código."); } return; } }
+  if (!vale()) return;
+  camMsg("in", "Aponte para o código de barras");
+  const cv = document.createElement("canvas"), g = cv.getContext("2d", { willReadFrequently: true });
+  const olha = async () => {
+    if (!vale()) return;
+    if (v.readyState >= 2 && v.videoWidth) {
+      let c = "";
+      try {
+        if (det) { const r = await det.detect(v); c = r.length ? r[0].rawValue : ""; }
+        else {                                       // só a faixa do meio, onde fica a mira
+          const w = Math.min(v.videoWidth, 960), a = Math.min(v.videoHeight, Math.round(w * .45)); cv.width = w; cv.height = a;
+          g.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - a) / 2, w, a, 0, 0, w, a); c = zx(g, w, a);
+        }
+      } catch (_) { }
+      if (c && vale()) lido(c);
+    }
+    if (vale()) CAM.t = setTimeout(olha, det ? 120 : 180);
+  };
+  olha();
+}
+async function leFoto(f) {
+  camMsg("in", "Lendo a foto…");
+  try {
+    const b = await createImageBitmap(f), det = await detector();
+    let c = "";
+    if (det) { const r = await det.detect(b); c = r.length ? r[0].rawValue : ""; }
+    if (!c) {
+      const zx = await zxing(), k = Math.min(1, 1600 / Math.max(b.width, b.height)), cv = document.createElement("canvas");
+      cv.width = Math.round(b.width * k); cv.height = Math.round(b.height * k);
+      const g = cv.getContext("2d", { willReadFrequently: true }); g.drawImage(b, 0, 0, cv.width, cv.height); c = zx(g, cv.width, cv.height);
+    }
+    if (c) lido(c, true); else { bip(false); camMsg("er", "Não achei código de barras na foto. Tente mais perto e com luz."); }
+  } catch (_) { camMsg("er", "Não consegui ler a foto. Digite o código."); }
+}
+
 // ------------------------------------------------------------------ telas
 function topo(cls, tit, val) { $("#hd").className = cls || ""; $("#tit").textContent = tit || "Venda fora da loja"; $("#cabv").textContent = val || ""; }
 const chave4 = c => String(c || "").replace(/(.{4})(?=.)/g, "$1 ");
@@ -364,13 +494,13 @@ function janela(html, liga) {
   f.onclick = e => { if (e.target === f || e.target.closest("[data-f]")) fecha(); };
   document.body.append(f); if (liga) liga(f);
 }
-function fecha() { const j = $("#jan"); if (j) j.remove(); }
+function fecha() { paraCamera(); const j = $("#jan"); if (j) j.remove(); }
 function desenha() {
   pintado = true; topo(); cabecalho();
   const m = $("#m"), nav = $("#nav"), barra = $("#barra");
   barra.hidden = true; barra.innerHTML = "";
   if (!TOKEN || E.erro) {
-    nav.hidden = true;
+    nav.hidden = true; if ($("#cam")) fecha();
     m.innerHTML = `<div class="cd"><h2>${TOKEN ? "Sem acesso" : "Telefone não ligado"}</h2><p>${esc(E.erro || "Abra esta página pelo QR que o administrador gera no S.W.W.S Vendas, em Operação › Vendas do celular.")}</p></div>`;
     return;
   }
@@ -381,7 +511,8 @@ function desenha() {
   ({ lista: tLista, carrinho: tCarrinho, cobrar: tCobrar, pedido: tPedido, minhas: tMinhas }[E.tela] || tLista)(m, barra);
 }
 function tLista(m, barra) {
-  m.innerHTML = `<input id="bus" type="search" placeholder="Nome ou código de barras" autocomplete="off" value="${esc(E.busca)}" aria-label="Buscar produto">
+  m.innerHTML = `<div id="bbus"><input id="bus" type="search" placeholder="Nome ou código de barras" autocomplete="off" value="${esc(E.busca)}" aria-label="Buscar produto">
+      <button id="bcam" aria-label="Ler o código de barras com a câmera" title="Ler com a câmera"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="4"/></svg></button></div>
     <div id="res" class="ls"></div><p class="rod">Preço e estoque da lista são só guia: a loja confere tudo antes de cobrar.</p>`;
   const pinta = () => {
     const t = E.busca.trim().toLowerCase(), so = t.replace(/\D/g, "");
@@ -394,6 +525,7 @@ function tLista(m, barra) {
       || `<p class="vazio">Nenhum produto com “${esc(E.busca)}”.</p>`;
     if (l.length > 60) $("#res").insertAdjacentHTML("beforeend", `<p class="rod">Mostrando 60 de ${l.length}. Digite mais para achar.</p>`);
   };
+  $("#bcam").onclick = abreCamera;
   $("#bus").oninput = e => { E.busca = e.target.value; pinta(); };
   $("#res").onclick = e => { const p = e.target.closest("[data-p]"); if (p) tocaProduto(+p.dataset.p); };
   $("#res").onkeydown = e => { if (e.key === "Enter") { const p = e.target.closest("[data-p]"); if (p) tocaProduto(+p.dataset.p); } };
@@ -553,7 +685,7 @@ function tique() {
   relogio = setTimeout(async () => { await sincroniza(); if (E.pedido && E.tela === "pedido" && !(pedidoAtual() && pedidoAtual().resposta)) desenha(); tique(); }, document.hidden ? 20000 : ativo ? 2500 : 30000);
 }
 window.addEventListener("hashchange", () => { if (/[#&]t=/.test(location.hash)) location.reload(); });   // leu outro QR com a página aberta
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { sincroniza(); tique(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden && CAM.s) { paraCamera(); fecha(); } if (!document.hidden) { sincroniza(); tique(); } });
 desenha(); sincroniza().then(tique);
 </script>
 </body>
